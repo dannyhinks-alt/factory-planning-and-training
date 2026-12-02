@@ -1,0 +1,17 @@
+{
+  "name": "factory-planning-and-training",
+  "version": "4.0.0",
+  "private": true,
+  "description": "Factory Planning and Training - offline SQCDP factory model, lean workbench and facilitator console (DECDIC 6-gate lifecycle).",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.9"
+  }
+}

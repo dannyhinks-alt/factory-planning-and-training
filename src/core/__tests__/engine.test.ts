@@ -2,17 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_LAYOUT,
   FOOTPRINTS,
-  PFMEA_CONTROLS,
   PFMEA_LIBRARY,
   PRODUCT_FAMILIES,
   SCENARIOS,
   ZONES,
-} from '../data';
-import {
   actionPriority,
   analyseLayout,
   assessG1,
-  benchmarkLevers,
+  referenceLevers,
   buildGantt,
   buildMachineRFQSpec,
   buildPlantModel,
@@ -55,6 +52,7 @@ import {
   FINAL_SCORE_WEIGHTS,
   GATE_IDS,
   GATE_LOCK_IDS,
+  PFMEA_ACTION_IDS,
   POST_FREEZE_PENALTY_LIMITS,
   PRODUCT_FAMILY_IDS,
   SCENARIO_IDS,
@@ -87,7 +85,7 @@ function poorLevers(scenario: ScenarioId): PlantLevers {
     automation: 'Manual',
     tpmPercent: 0,
     buffers: { B1: 0, B2: 0, B3: 0, B4: 0 },
-    pfmeaControls: [],
+    pfmeaActions: [],
     packages: { SMED: false, MES: false, PokaYoke: false, FATExpediting: false },
     traceability: 'PaperTraveller',
     operators: 2,
@@ -116,7 +114,7 @@ function walk(p: FactoryPassport, l: PlantLevers, until: GateId): FactoryPasspor
 /* Schema & reference data                                              */
 /* ------------------------------------------------------------------ */
 
-describe('FactoryPassportSchema v4 reference data', () => {
+describe('FactoryPassportSchema v1 reference data', () => {
   it('defines the six DECDIC gates in order and three gate locks', () => {
     expect(GATE_IDS).toEqual([
       'G1_Define',
@@ -193,7 +191,7 @@ describe('DECDIC gate progression', () => {
 
   it('starts with only G1 Define open and no locks applied', () => {
     const p = base();
-    expect(p.schema).toBe('FactoryPassportSchema/v4');
+    expect(p.schema).toBe('FactoryPassportSchema/v1');
     expect(p.currentGate).toBe('G1_Define');
     expect(p.gates.G1_Define.status).toBe('Open');
     for (const g of GATE_IDS.slice(1)) expect(p.gates[g].status).toBe('Locked');
@@ -428,7 +426,7 @@ describe('PFMEA — RPN, Action Priority and Severity immutability', () => {
 
   it('process controls reduce O and D only — Severity never changes', () => {
     const all = levers('A', {
-      pfmeaControls: PFMEA_CONTROLS.map((c) => c.id),
+      pfmeaActions: [...PFMEA_ACTION_IDS],
       packages: { SMED: true, MES: true, PokaYoke: true, FATExpediting: true },
       traceability: 'MESSerialised',
     });
@@ -451,13 +449,13 @@ describe('PFMEA — RPN, Action Priority and Severity immutability', () => {
 
   it('does not mutate the PFMEA library', () => {
     const snapshot = JSON.stringify(PFMEA_LIBRARY);
-    evaluatePfmea(levers('A', { pfmeaControls: PFMEA_CONTROLS.map((c) => c.id), designConcessions: ['DC-04'] }));
+    evaluatePfmea(levers('A', { pfmeaActions: [...PFMEA_ACTION_IDS], designConcessions: ['DC-04'] }));
     expect(JSON.stringify(PFMEA_LIBRARY)).toBe(snapshot);
   });
 
   it('changes Severity only through an explicit design concession, at a charter cost', () => {
-    const plain = levers('A', { pfmeaControls: ['PC-04'] });
-    const conceded = levers('A', { pfmeaControls: ['PC-04'], designConcessions: ['DC-04'] });
+    const plain = levers('A', { pfmeaActions: ['SPCOnKeyCharacteristic'] });
+    const conceded = levers('A', { pfmeaActions: ['SPCOnKeyCharacteristic'], designConcessions: ['DC-04'] });
     const rows = evaluatePfmea(conceded).rows;
     const fm04 = rows.find((r) => r.id === 'FM-04');
     expect(fm04?.severity).toBe(7);
@@ -471,11 +469,11 @@ describe('PFMEA — RPN, Action Priority and Severity immutability', () => {
     expect(b.score).toBeLessThan(a.score + 0.0001);
   });
 
-  it('enforces control prerequisites (scan-to-ship needs barcode or MES traceability)', () => {
-    const paper = levers('A', { traceability: 'PaperTraveller', pfmeaControls: ['PC-09'] });
-    expect(validateLevers(paper).join(' ')).toMatch(/PC-09/);
+  it('enforces action prerequisites (vision check needs scanned traceability)', () => {
+    const paper = levers('A', { traceability: 'PaperTraveller', pfmeaActions: ['VisionCheck'] });
+    expect(validateLevers(paper).join(' ')).toMatch(/VisionCheck/);
     const fm09 = evaluatePfmea(paper).rows.find((r) => r.id === 'FM-09');
-    expect(fm09?.appliedControls).not.toContain('PC-09');
+    expect(fm09?.appliedActions).not.toContain('VisionCheck');
   });
 });
 
@@ -527,7 +525,7 @@ describe('Night-shift quality drift', () => {
 
 describe('Footprint growth tiers vs. Scenario C and H space constraints', () => {
   it('Scenario A: the standard 45m×30m bay absorbs Years 1–3 growth', () => {
-    const t = throughLifeTrajectory(benchmarkLevers('A'));
+    const t = throughLifeTrajectory(referenceLevers('A'));
     expect(t.absorbsGrowth).toBe(true);
     expect(t.years.map((y) => y.year)).toEqual([1, 2, 3]);
   });
@@ -603,11 +601,13 @@ describe('Footprint growth tiers vs. Scenario C and H space constraints', () => 
 
 describe('Multiplicative plant equations and lever behaviour', () => {
   it('reproduces the G1 current-state VSM bottleneck at Cell 2 (~96%)', () => {
-    const vsm = currentStateVSM('A');
+    const vsm = currentStateVSM('B');
     expect(vsm.bottleneck).toBe('Cell2');
     expect(vsm.bottleneckUtilisationPct).toBeGreaterThanOrEqual(95);
     expect(vsm.bottleneckUtilisationPct).toBeLessThanOrEqual(97);
-    const a = assessG1('A', {
+    // Scenario A's legacy stranger changeovers starve Cell 2 on top of that.
+    expect(currentStateVSM('A').utilisationPct.Cell2).toBeGreaterThan(vsm.bottleneckUtilisationPct);
+    const a = assessG1('B', {
       pqTypology: { F1: 'Runner', F2: 'Repeater', F3: 'Repeater', F4: 'Stranger' },
       vsmBottleneck: { station: 'Cell2', utilisationPct: 96 },
     });
@@ -721,7 +721,7 @@ describe('Lite DES and 500-run Monte Carlo', () => {
   });
 
   it('runs 500 replications across all four product routes with ordered P10/P50/P90 bands', () => {
-    const mc = runMonteCarlo(benchmarkLevers('A'));
+    const mc = runMonteCarlo(referenceLevers('A'));
     expect(mc.runs).toBe(500);
     for (const b of [mc.throughputPerWeek, mc.otifPct, mc.leadTimeDays]) {
       expect(b.p10).toBeLessThanOrEqual(b.p50);
@@ -735,7 +735,7 @@ describe('Lite DES and 500-run Monte Carlo', () => {
   });
 
   it('shows push scheduling and zero buffers degrading flow versus E-Kanban', () => {
-    const good = benchmarkLevers('A');
+    const good = referenceLevers('A');
     const push = runMonteCarlo({ ...good, pullMode: 'Push' }, { runs: 100 });
     const noBuf = runMonteCarlo({ ...good, buffers: { B1: 0, B2: 0, B3: 0, B4: 0 } }, { runs: 100 });
     const ek = runMonteCarlo(good, { runs: 100 });
@@ -758,7 +758,7 @@ describe('Lite DES and 500-run Monte Carlo', () => {
 describe('G6 Consolidate — 3-part final score (Match / Beat)', () => {
   it('weights delivery 30%, Day-1 charter 35% and through-life 35%', () => {
     expect(FINAL_SCORE_WEIGHTS).toEqual({ delivery: 0.3, day1Charter: 0.35, throughLife: 0.35 });
-    const s = computeFinalScore(defaultLevers('A'), { compareToBenchmark: false });
+    const s = computeFinalScore(defaultLevers('A'), { compareToReference: false });
     expect(s.total).toBeCloseTo(0.3 * s.delivery.score + 0.35 * s.day1Charter.score + 0.35 * s.throughLife.score, 10);
     for (const part of [s.delivery.score, s.day1Charter.score, s.throughLife.score, s.total]) {
       expect(part).toBeGreaterThanOrEqual(0);
@@ -768,9 +768,9 @@ describe('G6 Consolidate — 3-part final score (Match / Beat)', () => {
 
   it('ranks benchmark > default > poor plan in every scenario', () => {
     for (const sc of SCENARIO_IDS) {
-      const bench = computeFinalScore(benchmarkLevers(sc), { compareToBenchmark: false }).total;
-      const def = computeFinalScore(defaultLevers(sc), { compareToBenchmark: false }).total;
-      const poor = computeFinalScore(poorLevers(sc), { compareToBenchmark: false }).total;
+      const bench = computeFinalScore(referenceLevers(sc), { compareToReference: false }).total;
+      const def = computeFinalScore(defaultLevers(sc), { compareToReference: false }).total;
+      const poor = computeFinalScore(poorLevers(sc), { compareToReference: false }).total;
       expect(bench, `Scenario ${sc}`).toBeGreaterThan(def);
       expect(def, `Scenario ${sc}`).toBeGreaterThan(poor);
     }
@@ -780,30 +780,30 @@ describe('G6 Consolidate — 3-part final score (Match / Beat)', () => {
     expect(scoreOutcome(80, 78)).toBe('Beat');
     expect(scoreOutcome(76, 78)).toBe('Match');
     expect(scoreOutcome(70, 78)).toBe('Below');
-    const bench = computeFinalScore(benchmarkLevers('A'));
+    const bench = computeFinalScore(referenceLevers('A'));
     expect(bench.outcome).toBe('Match');
-    expect(bench.benchmarkTotal).toBeCloseTo(bench.total, 10);
+    expect(bench.referenceTotal).toBeCloseTo(bench.total, 10);
     expect(computeFinalScore(poorLevers('A')).outcome).toBe('Below');
   });
 
   it('rewards choosing the right footprint for the Year 2–3 trajectory in Scenario H', () => {
-    const std = computeFinalScore({ ...benchmarkLevers('H'), footprint: 'Standard' }, { compareToBenchmark: false });
-    const exp = computeFinalScore(benchmarkLevers('H'), { compareToBenchmark: false });
+    const std = computeFinalScore({ ...referenceLevers('H'), footprint: 'Standard' }, { compareToReference: false });
+    const exp = computeFinalScore(referenceLevers('H'), { compareToReference: false });
     expect(exp.throughLife.score).toBeGreaterThan(std.throughLife.score);
     expect(exp.total).toBeGreaterThan(std.total);
   });
 
   it('reveals the scenario hidden risk at G6', () => {
-    const e = throughLifeTrajectory(levers('E', { traceability: 'PaperTraveller', pfmeaControls: [] }));
+    const e = throughLifeTrajectory(levers('E', { traceability: 'PaperTraveller', pfmeaActions: [] }));
     expect(e.hiddenRisk.id).toBe('HR-E');
     expect(e.hiddenRisk.triggered).toBe(true);
     expect(e.hiddenRisk.pointsLost).toBe(10);
-    const g = throughLifeTrajectory(levers('G', { crossTrainingPercent: 80 }));
+    const g = throughLifeTrajectory(levers('G', { crossTrainingPercent: 80, pfmeaActions: ['TrainingToLevel3'] }));
     expect(g.hiddenRisk.triggered).toBe(false);
   });
 
   it('penalises budget overrun in the delivery score', () => {
-    const lean = computeFinalScore(levers('B'), { compareToBenchmark: false });
+    const lean = computeFinalScore(levers('B'), { compareToReference: false });
     const goldPlated = computeFinalScore(
       levers('B', {
         provenance: 'GER',
@@ -811,7 +811,7 @@ describe('G6 Consolidate — 3-part final score (Match / Beat)', () => {
         packages: { SMED: true, MES: true, PokaYoke: true, FATExpediting: true },
         traceability: 'MESSerialised',
       }),
-      { compareToBenchmark: false },
+      { compareToReference: false },
     );
     expect(goldPlated.delivery.cost.totalGBP).toBeGreaterThan(SCENARIOS.B.budgetGBP);
     expect(goldPlated.delivery.budgetScore).toBeLessThan(lean.delivery.budgetScore);

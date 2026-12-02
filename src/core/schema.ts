@@ -1,20 +1,16 @@
 /**
- * Factory Planning and Training — FactoryPassportSchema v4
+ * Factory Planning and Training — FactoryPassportSchema v1 (v1.0)
  *
- * Strict type definitions shared by all three offline applications
- * (Main SQCDP Factory Model, Lean Workbench, Facilitator PM Console).
- *
- * This file holds identifiers, lever limits and interfaces only. Reference
- * data (scenarios, product routes, PFMEA library, cost tables) lives in
- * `data.ts`; calculations live in `engine.ts` and `passport.ts`.
+ * Identifiers, lever limits and interfaces shared by the three offline apps.
+ * Reference data lives in data.ts / levers.ts / scenarios.ts / pfmeaLibrary.ts;
+ * calculations live in the single-purpose modules listed in ARCHITECTURE.md.
  */
 
-export const PASSPORT_SCHEMA_VERSION = 'FactoryPassportSchema/v4' as const;
+export const APP_VERSION = 'v1.0' as const;
+export const PASSPORT_SCHEMA_VERSION = 'FactoryPassportSchema/v1' as const;
 export type PassportSchemaVersion = typeof PASSPORT_SCHEMA_VERSION;
 
-/* ------------------------------------------------------------------ */
-/* DECDIC 6-gate lifecycle                                             */
-/* ------------------------------------------------------------------ */
+/* ---------------------------- DECDIC gates ---------------------------- */
 
 export const GATE_IDS = [
   'G1_Define',
@@ -30,11 +26,7 @@ export type GateId = (typeof GATE_IDS)[number];
 export const GATE_SHORT_KEYS = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6'] as const;
 export type GateShortKey = (typeof GATE_SHORT_KEYS)[number];
 
-export const GATE_LOCK_IDS = [
-  'G2_MachineAndFootprintLock',
-  'G3_ConceptFreeze',
-  'G4_DetailLock',
-] as const;
+export const GATE_LOCK_IDS = ['G2_MachineAndFootprintLock', 'G3_ConceptFreeze', 'G4_DetailLock'] as const;
 export type GateLockId = (typeof GATE_LOCK_IDS)[number];
 
 export const GATE_VERDICTS = ['Pass', 'Conditional', 'Recycle'] as const;
@@ -42,9 +34,7 @@ export type GateVerdict = (typeof GATE_VERDICTS)[number];
 
 export type GateStatus = 'Locked' | 'Open' | 'Submitted' | 'Passed' | 'Conditional' | 'Recycle';
 
-/* ------------------------------------------------------------------ */
-/* Plant identifiers                                                    */
-/* ------------------------------------------------------------------ */
+/* ---------------------------- Plant identifiers ---------------------------- */
 
 export const SCENARIO_IDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
 export type ScenarioId = (typeof SCENARIO_IDS)[number];
@@ -89,9 +79,20 @@ export type MajorPackage = (typeof MAJOR_PACKAGES)[number];
 export const TRACEABILITY_LEVELS = ['PaperTraveller', 'BarcodeScan', 'MESSerialised'] as const;
 export type TraceabilityLevel = (typeof TRACEABILITY_LEVELS)[number];
 
-/* ------------------------------------------------------------------ */
-/* Continuous lever limits                                              */
-/* ------------------------------------------------------------------ */
+/** The eight PFMEA mitigation actions (see pfmeaLibrary.ts). */
+export const PFMEA_ACTION_IDS = [
+  'PokaYokeFixture',
+  'FurnaceRecipeInterlock',
+  'TargetedTPM',
+  'TrainingToLevel3',
+  'InProcessProbing',
+  'VisionCheck',
+  'Full100PctNDT',
+  'SPCOnKeyCharacteristic',
+] as const;
+export type PfmeaActionId = (typeof PFMEA_ACTION_IDS)[number];
+
+/* ---------------------------- Lever limits ---------------------------- */
 
 export const LEVER_LIMITS = {
   transferBatch: { min: 1, max: 25 },
@@ -103,29 +104,17 @@ export const LEVER_LIMITS = {
   operators: { min: 2, max: 5 },
   fiveSPercent: { min: 0, max: 100 },
 } as const;
-export type LeverLimitKey = keyof typeof LEVER_LIMITS;
 
 /** Maximum Manhattan travel for any single inter-cell move at G3 (metres). */
 export const MAX_INTER_CELL_TRAVEL_M = 26;
 
 /** Post-G3 change penalty envelope. */
-export const POST_FREEZE_PENALTY_LIMITS = {
-  minGBP: 15_000,
-  maxGBP: 45_000,
-  minWeeks: 1,
-  maxWeeks: 2,
-} as const;
+export const POST_FREEZE_PENALTY_LIMITS = { minGBP: 15_000, maxGBP: 45_000, minWeeks: 1, maxWeeks: 2 } as const;
 
-/** Final score weights (G6 Consolidate). */
-export const FINAL_SCORE_WEIGHTS = {
-  delivery: 0.3,
-  day1Charter: 0.35,
-  throughLife: 0.35,
-} as const;
+/** G6 final score weights. */
+export const FINAL_SCORE_WEIGHTS = { delivery: 0.3, day1Charter: 0.35, throughLife: 0.35 } as const;
 
-/* ------------------------------------------------------------------ */
-/* Geometry                                                             */
-/* ------------------------------------------------------------------ */
+/* ---------------------------- Geometry ---------------------------- */
 
 export interface Point {
   x: number;
@@ -140,10 +129,8 @@ export interface Rect {
 }
 
 /**
- * A cell placed on the plant floor. `x/y/w/h` are plant coordinates (metres,
- * origin at the south-west corner). `inDock`, `outDock` and `stations` are
- * local to the cell (origin at the cell's own south-west corner) — the Cell
- * drill-down edits these and the whole-factory mirror derives plant metrics.
+ * A cell on the plant floor. x/y/w/h are plant metres from the south-west
+ * corner; docks and stations are local to the cell (Cell drill-down view).
  */
 export interface CellLayout extends Rect {
   inDock: Point;
@@ -158,9 +145,7 @@ export interface LayoutPlan {
 export type BufferSizes = Record<BufferId, number>;
 export type PackageSet = Record<MajorPackage, boolean>;
 
-/* ------------------------------------------------------------------ */
-/* Gate decisions                                                       */
-/* ------------------------------------------------------------------ */
+/* ---------------------------- Gate decisions ---------------------------- */
 
 export interface G1Decisions {
   charterStatement: string;
@@ -183,7 +168,7 @@ export interface G2Decisions {
 export interface G3Decisions {
   layout: LayoutPlan;
   buffers: BufferSizes;
-  pfmeaControls: string[];
+  pfmeaActions: PfmeaActionId[];
   packages: PackageSet;
   traceability: TraceabilityLevel;
   /** Explicit product design concessions — the only route to a Severity change. */
@@ -218,9 +203,7 @@ export interface GateDecisions {
   G6_Consolidate: G6Decisions;
 }
 
-/* ------------------------------------------------------------------ */
-/* Passport                                                             */
-/* ------------------------------------------------------------------ */
+/* ---------------------------- Passport ---------------------------- */
 
 export interface GateRecord {
   gate: GateId;
@@ -232,7 +215,6 @@ export interface GateRecord {
 
 export interface GateLockState {
   locked: boolean;
-  /** Decision-log sequence number at which the lock was applied. */
   lockedAtSeq: number | null;
 }
 
@@ -243,7 +225,7 @@ export interface FacilitatorUnlockCode {
 }
 
 export type DecisionActor = 'Group' | 'Facilitator' | 'System';
-export type DecisionKind = 'Create' | 'Submit' | 'Verdict' | 'ChangeRequest' | 'Note';
+export type DecisionKind = 'Create' | 'Submit' | 'Verdict' | 'ChangeRequest' | 'Event' | 'Note';
 
 export interface DecisionLogEntry {
   seq: number;
@@ -278,97 +260,40 @@ export interface FactoryPassport {
   facilitatorUnlockCode: FacilitatorUnlockCode | null;
   decisionLog: DecisionLogEntry[];
   penalties: PenaltyTotals;
+  /** Event cards activated for this group (cohort schedule or facilitator early trigger). */
+  activeEventCards: number[];
 }
 
-/* ------------------------------------------------------------------ */
-/* Resolved levers (engine input)                                       */
-/* ------------------------------------------------------------------ */
+/* ---------------------------- Resolved levers ---------------------------- */
 
 /** Flattened, fully-resolved lever set consumed by every engine calculation. */
 export interface PlantLevers {
   scenario: ScenarioId;
-  // G1
   shiftPattern: ShiftPattern;
   fiveSPercent: number;
+  /** Transfer batch size (units moved together between cells). */
   transferBatch: number;
   pullMode: PullMode;
-  // G2
   provenance: MachineProvenance;
   automation: AutomationTier;
   tpmPercent: number;
   footprint: FootprintTier;
-  // G3
   layout: LayoutPlan;
   buffers: BufferSizes;
-  pfmeaControls: string[];
+  pfmeaActions: PfmeaActionId[];
   packages: PackageSet;
   traceability: TraceabilityLevel;
   designConcessions: string[];
-  // G4
   operators: number;
   pfdPercent: number;
   crossTrainingPercent: number;
   ergonomicAssists: boolean;
   localFixtures: boolean;
-  // G5
   commissioningFloatWeeks: number;
-  // Governance
   penalties: PenaltyTotals;
 }
 
-/* ------------------------------------------------------------------ */
-/* PFMEA                                                                */
-/* ------------------------------------------------------------------ */
-
-export type ActionPriority = 'H' | 'M' | 'L';
-
-export interface FailureMode {
-  id: string;
-  station: StationId;
-  processStep: string;
-  mode: string;
-  effect: string;
-  /** Severity — fixed by product design; only a design concession changes it. */
-  severity: number;
-  occurrence: number;
-  detection: number;
-}
-
-export interface PfmeaControl {
-  id: string;
-  name: string;
-  targets: string[];
-  reduceO: number;
-  reduceD: number;
-  costGBP: number;
-  weeks: number;
-  /** Optional prerequisite traceability level (e.g. barcode label verification). */
-  requiresTraceability?: TraceabilityLevel[];
-}
-
-export interface DesignConcession {
-  id: string;
-  name: string;
-  target: string;
-  newSeverity: number;
-  costGBP: number;
-  weeks: number;
-  charterPenaltyPoints: number;
-}
-
-export interface PfmeaRow extends FailureMode {
-  rpn: number;
-  actionPriority: ActionPriority;
-  baseOccurrence: number;
-  baseDetection: number;
-  baseSeverity: number;
-  severitySource: 'ProductDesign' | 'DesignConcession';
-  appliedControls: string[];
-}
-
-/* ------------------------------------------------------------------ */
-/* Statistics                                                           */
-/* ------------------------------------------------------------------ */
+/* ---------------------------- Statistics ---------------------------- */
 
 export interface PercentileBand {
   p10: number;

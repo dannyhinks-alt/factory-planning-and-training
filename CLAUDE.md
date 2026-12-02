@@ -1,4 +1,4 @@
-# CLAUDE.md — Factory Planning and Training (v4.0)
+# CLAUDE.md — Factory Planning and Training (v1.0)
 
 ## 1. Project Identity & Language Rules
 - **Project Name:** `Factory Planning and Training` (do NOT use brand names like "Apex" or "Valvue" anywhere).
@@ -22,5 +22,10 @@ Build 3 self-contained single-file HTML applications that work 100% offline (`fi
 - **Post-Freeze Penalties & PFMEA:** Post-G3 changes incur `+£15k–£45k` & `+1–2w` penalties. PFMEA process controls reduce `O` and `D` only—`S` stays fixed unless a product design concession is explicitly triggered.
 - **3-Part Final Score (`Match / Beat`):** `30%` On-Time & On-Budget Delivery + `35%` Day-1 Charter Fit + `35%` 3-Year Through-Life Performance.
 
-## 4. Verification Standard
+## 4. Versioning & Code Structure
+- App version `v1.0`; passport data contract `FactoryPassportSchema/v1`.
+- `src/core/` modules stay ≤ 350 lines per file and ≤ 40 lines per function, with British manufacturing names and a plain-English comment above every calculation (checked by `scripts/codeSize.mjs` in the test suite).
+
+## 5. Verification Standard
 - Every pull/commit must pass `npx tsc --noEmit` and `npm test` (Vitest) with zero errors.
+- `npm run build:offline` must produce all three `dist-offline/` bundles cleanly.

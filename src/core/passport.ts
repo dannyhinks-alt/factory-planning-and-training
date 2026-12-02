@@ -23,7 +23,7 @@ import {
 } from './schema';
 import { decodeUnlockCode } from './unlockCodes';
 
-export { GATE_LOCK_BY_GATE, GateError, gateFromShortKey, gateIndex, gateShortKey, validateGateDecisions } from './gateValidation';
+export { GATE_LOCK_BY_GATE, GateError, contextFor, gateFromShortKey, gateIndex, gateShortKey, validateGateDecisions } from './gateValidation';
 export type { ValidationContext } from './gateValidation';
 export { DEFAULT_UNLOCK_SALT, FACILITATOR_PIN, decodeEventCode, decodeUnlockCode, generateEventCode, generateUnlockCode, isUnlockCodeFormat } from './unlockCodes';
 export { changePenalty, requestChange, type ChangePenalty } from './changeControl';

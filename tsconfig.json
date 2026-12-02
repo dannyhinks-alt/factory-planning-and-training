@@ -16,5 +16,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "apps/**/*.ts", "scripts/**/*.d.mts", "vitest.config.ts"]
 }

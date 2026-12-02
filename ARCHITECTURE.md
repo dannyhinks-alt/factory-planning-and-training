@@ -1,4 +1,4 @@
-# Factory Planning and Training — Architecture (v4.0)
+# Factory Planning and Training — Architecture (v1.0)
 
 A training simulator for planning a multi-product aerospace hydraulics plant through the
 six-gate **DECDIC** lifecycle. Groups make engineering decisions at each gate. A facilitator
@@ -11,7 +11,8 @@ every decision for Safety, Quality, Cost, Delivery and People (SQCDP).
 
 All three apps are self-contained HTML files in `dist-offline/`. They run from `file://` or a
 USB stick and have no internet or CDN dependencies. Each one embeds the same compiled
-`src/core/` bundle.
+`src/core/` bundle. They are built by `npm run build:offline` (Vite + `vite-plugin-singlefile`,
+see §8).
 
 | File | Purpose |
 |---|---|
@@ -19,24 +20,59 @@ USB stick and have no internet or CDN dependencies. Each one embeds the same com
 | `dist-offline/lean-workbench.html` | **Lean Analysis & Cell Design Workbench.** Five boards: P&Q typology, VSM & bottlenecks, Kanban/buffer queue sandbox (B1–B4), Muther / From-To & cell layout, and Yamazumi Takt balance. Syncs with the main model over `BroadcastChannel('fpt-factory-sync')`, with a JSON token as the fallback. |
 | `dist-offline/facilitator-pm.html` | **Facilitator PM & 1-to-1 Group Console.** Optional PIN `4321`. Routes `Group{N}_G{gate}.json` into four separate group slots, writes 3-bullet coaching feedback and issues gate unlock codes. Exports the G6 cohort PDF, a CSV and Siemens Tecnomatix JSON. |
 
-The data exchanged between the apps is the **Factory Passport** (`FactoryPassportSchema/v4`),
-saved as JSON.
+The data exchanged between the apps is the **Factory Passport** (`FactoryPassportSchema/v1`),
+saved as JSON. `APP_VERSION` is `v1.0`.
 
 ## 2. Source layout
 
+The core is split into small modules. Every file is **350 lines or fewer**, every function
+**40 lines or fewer**, and every calculation has a plain-English comment above it.
+`scripts/codeSize.mjs` measures this and the test suite enforces it.
+
 ```
 src/core/
-  schema.ts     Types, identifiers, lever limits, FactoryPassport v4 interfaces
-  data.ts       Reference data: families & routes, zones, floorplan, footprint tiers,
-                provenance/automation/shift/pull tables, PFMEA library & controls,
-                design concessions, scenarios A–H, defaults, current-state plant
-  rng.ts        Seeded mulberry32 RNG, normal/lognormal/exponential/binomial, percentiles
-  engine.ts     Plant equations, PFMEA, quality, Yamazumi, layout mirror, cost, Gantt,
-                schedule Monte Carlo, Lite DES + Monte Carlo, through-life, scoring, exports
-  passport.ts   DECDIC gate lifecycle, unlock codes, gate locks, change requests,
-                penalties, decision log, lever resolution
-  index.ts      Public barrel export
-  __tests__/engine.test.ts   Vitest suite
+  schema.ts          Types, identifiers, lever limits, FactoryPassportSchema/v1 interfaces
+  util.ts, rng.ts    Small maths helpers; seeded mulberry32 RNG, distributions, percentiles
+  data.ts            Product families & process routes, zones, floorplan, footprint tiers
+  levers.ts          Shift, provenance, automation, pull-mode, package and cost-rate tables
+  scenarios.ts       Scenarios A–H, default levers, legacy current-state plant
+  calendar.ts        Working minutes per week / per day, takt, effective pull mode
+  pfmeaLibrary.ts    Failure modes FM-01…09, the 8 PFMEA actions, design concessions
+  pfmea.ts           RPN, Action Priority H/M/L, action effects (O/D only), field-escape risk
+  quality.ts         RFT, night-shift drift, fatigue, per-station defect routing
+  yamazumi.ts        Cell 3 operator balance against takt
+  queueing.ts        Kingman/VUT, heat-treat furnace queue, stranger campaigns, kanban stock
+  plant.ts           Station model A × P × Q, rework loops, scrap re-make, Cell 2 starvation
+  layout.ts          Clash detection, travel, cell ↔ plant mirror, floor area
+  floorplanMirror.ts Spaghetti distance, area used, Years 1–3 headroom
+  costing.ts         Project cost (CapEx budget) and weekly conversion cost
+  costOfQuality.ts   Prevention / Appraisal / Internal Failure / External Failure
+  schedule.ts        Milestone Gantt Wk 0–28+, schedule Monte Carlo, ramp loss
+  kpis.ts            Day-1 SQCDP KPIs
+  events.ts          Seven event cards, mitigation rules, cohort-seeded schedule
+  desPlan.ts, des.ts Lite DES set-up and simulation; 500-run Monte Carlo
+  throughLife.ts     Years 1–3 trajectory and hidden-risk rules
+  scoring.ts         3-part final score, reference plans, Match / Beat / Below
+  investment.ts      Payback and 5-year NPV at 8%
+  people.ts          0–3 skills matrix
+  typology.ts        P&Q classification and current-state VSM
+  coaching.ts        S·Q·C·D·P pills and the 3-bullet coaching sheet
+  exports.ts         MachineRFQSpec.json, Tecnomatix JSON, process routes .json/.csv, cohort CSV
+  validation.ts, gateValidation.ts   Lever and per-gate validation
+  unlockCodes.ts     4-digit ruling and event codes
+  decisionLog.ts, changeControl.ts   Decision log, change requests, post-freeze penalties
+  passport.ts        DECDIC lifecycle on the Factory Passport
+  engine.ts, index.ts  Barrel exports
+  __tests__/         engine.test.ts, pass2.test.ts, offlineBuild.test.ts
+
+apps/
+  shared/            styles.css (light theme), dom.ts, sync.ts, floorplan.ts, charts.ts, views.ts
+  main/              index.html — SQCDP Factory Model
+  workbench/         lean-workbench.html — Lean Analysis & Cell Design Workbench
+  facilitator/       facilitator-pm.html — Facilitator PM & 1-to-1 Group Console
+scripts/
+  build-offline.mjs  Builds the three single-file apps into dist-offline/
+  codeSize.mjs       File / function size measurement
 ```
 
 Every function is **pure and deterministic**. The stochastic parts take a seed (default
@@ -175,9 +211,24 @@ Absence of cross-trained staff reduces A.
 
 - **RPN** = S × O × D. **Action Priority** follows the AIAG-VDA table structure: Severity
   dominates, then Occurrence, then Detection.
-- **Severity is immutable.** Process controls (`PC-01…PC-09`) and packages (Poka-Yoke, MES)
-  reduce **O and D only**, never below 1. Only an explicit **design concession**
+- **Severity is immutable.** PFMEA actions and packages (Poka-Yoke, MES) reduce **O and D
+  only**, never below 1. Only an explicit **design concession**
   (`DC-04`, `DC-09`) changes S, and it costs £, weeks and 6 Day-1 charter points.
+- **Action library (8 actions):**
+
+  | Action | CoQ category | £ | Lead | Cycle impact | O / D reductions |
+  |---|---|---|---|---|---|
+  | Poka-yoke fixture | Prevention | 10k | 1 w | Cell 3 −2% | FM-07 O−3, FM-09 O−2 |
+  | Furnace recipe interlock | Prevention | 14k | 1 w | — | FM-02 O−3 D−1 |
+  | Targeted TPM | Prevention | 12k | 1 w | — | FM-01 O−2, FM-04 O−1 |
+  | Training to Level 3 | Prevention | 18k | 2 w | Cell 3 −3% | FM-06 O−2, FM-07 O−1, FM-02 O−1 |
+  | In-process probing | Appraisal | 18k | 1 w | Cell 1 +4% | FM-01 O−1 D−4 |
+  | Vision check (needs barcode or MES) | Appraisal | 16k | 1 w | Cell 4 +2% | FM-09 D−4, FM-06 D−3 |
+  | 100% NDT | Appraisal | 35k | 2 w | Zone C +10% | FM-03 D−5, FM-02 D−1 |
+  | SPC on key characteristic | Appraisal | 8k | 0 w | Cell 2 +1% | FM-04 O−2 D−1, FM-05 O−2 D−2, FM-08 D−3 |
+
+- **Field-escape risk:** any High Action Priority line still open at G5 is logged on the
+  passport as a field-escape risk and adds to External Failure cost.
 - **Defect rates:** internal defect rate = Σ 0.001·O. Escapes = Σ 0.001·O × 0.3·(D/10)²,
   reported in ppm.
 - **Night-shift drift** = night share × 6% × (1 − mitigation). Mitigation comes from
@@ -185,6 +236,43 @@ Absence of cross-trained staff reduces A.
   capped at 0.9.
 - **RFT** = 0.995 − internal defects − night drift − fatigue loss + automation bonus.
   From Year 2, a learning curve improves RFT each year, faster with more cross-training.
+
+### 5.2a Cost of Quality
+
+`costOfQuality()` splits quality cost into four categories:
+
+- **Prevention:** PFMEA prevention actions, Poka-Yoke, cross-training, TPM and 5S, spread
+  over 5 years.
+- **Appraisal:** inspection minutes added by appraisal actions, gauge calibration (£6k a
+  year) and amortised kit.
+- **Internal Failure:** each failure mode's defects are routed by disposition.
+  - **Scrap** = lost material + value added to date (running minutes up to that station ×
+    conversion rate).
+  - **Rework** = a loop at 60% of the station's op time.
+  - **Concession** = a 5-day hold, plus MRB paperwork.
+- **External Failure:** field escapes × a cost by Severity (S ≥ 9 £20k, S ≥ 7 £6k, otherwise
+  £1.5k).
+
+Failure CoQ per unit is added to unit cost and to the through-life CoQ score.
+
+### 5.2b Event cards
+
+There are seven cards. Each cohort draws a deck seeded by its cohort seed, and group N meets
+cards 2N−1 (at G4) and 2N (at G5). The facilitator can trigger any card early with a 4-digit
+event code. A card already covered by the plant's counter-measure hits at 25% strength.
+
+| # | Card | Counter-measure |
+|---|---|---|
+| 1 | Operator absence | Cross-training ≥ 60% |
+| 2 | Tool breakage | Targeted TPM, or TPM ≥ 10% with SMED |
+| 3 | Power outage — furnace load scrapped | Furnace recipe interlock |
+| 4 | Customer pull-in | B4 ≥ 8 with E-Kanban or CONWIP |
+| 5 | Supplier quality reject | B1 ≥ 10 |
+| 6 | Gauge out of calibration | SPC or in-process probing |
+| 7 | Key person leaves | Training to Level 3 or cross-training ≥ 75% |
+
+Cards feed the DES as outages, slowdowns, demand surges, supply holds or quarantines, and
+feed the through-life event-resilience score.
 
 ### 5.3 Day-1 KPIs
 
@@ -195,7 +283,10 @@ Absence of cross-trained staff reduces A.
   kanban is penalised for stranger share), buffer protection (whole batches held in
   B2–B4), supply cover (B1), queue risk above 88% utilisation, rework, lead-time overrun and
   ramp loss.
-- **Unit conversion cost** = (labour + depreciation) ÷ units shipped.
+- **Unit cost** = (labour + depreciation) ÷ units shipped + failure CoQ per unit.
+- **Heat-treat queue:** wait to fill a furnace charge + wait for a certified operator.
+- **Stranger campaigns:** F4 changeovers at Cell 1 starve Cell 2 (capped at 10% of its
+  time) unless local fixtures or SMED cut the changeover.
 
 ### 5.4 Milestone Gantt and schedule Monte Carlo
 
@@ -229,7 +320,7 @@ D[j][k] = max( max(D[j−1][k], D[j][k−1]) + S[j][k],  D[j+1][k − b(j+1) −
 The simulation works as follows:
 
 - **Jobs and orders.** Each job is one transfer batch of a single family, and the batch
-  sequence is heijunka-levelled. Orders arrive with gamma-distributed gaps, and each job is
+  sequence is heijunka-levelled. Jobs are released in order of material-ready time. Orders arrive with gamma-distributed gaps, and each job is
   due at its arrival time plus the charter lead time.
 - **Process time.** Service times are lognormal (the scenario's CV), with family-change
   set-ups added. Planned maintenance and ramp loss stretch them.
@@ -240,7 +331,10 @@ The simulation works as follows:
 - **Supply.** B1 goods-in cover offsets late supply.
 - **Pull modes.** Kanban modes use the B2–B4 capacities in whole batches. CONWIP adds a
   release gate. Push has unlimited queues plus floor congestion that grows with WIP.
-  Two-bin kanban delays strangers by half a day for kitting.
+  Two-bin kanban delays strangers by half a day for kitting. Furnace staging frees B2 slots
+  while a charge fills.
+- **Events and concessions.** Active event cards add outages, slowdowns, demand surges,
+  supply holds and quarantines. Concession units are held for 5 days.
 
 `runMonteCarlo()` runs **500 replications by default** and reports P10/P50/P90 and the mean
 for throughput, OTIF and lead time, both overall and per family (all four routes). It also
@@ -258,23 +352,25 @@ Each year is scored out of 100:
 
 | Component | Points |
 |---|---|
-| Capacity coverage | 55 |
-| NPI housed | 15 |
-| RFT vs target | 15 |
-| Headroom (full marks at ≥ 5% of bay) | 15 |
+| Capacity coverage | 40 |
+| NPI housed | 10 |
+| RFT vs target (zero at 3 points short) | 15 |
+| Headroom (full marks at ≥ 5% of bay) | 10 |
+| Cost of Quality (zero at 30% of the unit-cost target) | 15 |
+| Event resilience | 10 |
 
 The yearly scores are weighted 20% / 40% / 40% for Years 1–3, minus the **hidden risk**
 revealed at G6.
 
 | Scenario | Name | Footprint behaviour |
 |---|---|---|
-| A | Baseline Rate Ramp | Standard bay absorbs growth |
-| B | Cost-Down Challenge | Budget £1.2m, unit-cost target £250 |
+| A | Baseline Rate Ramp | Standard bay absorbs growth. Key risk: stranger (F4) changeovers starve Cell 2 |
+| B | Cost-Down Challenge | Budget £1.25m, unit-cost target £275, escapes ≤ 1,000 ppm. Key risk: NDT / traceability escapes |
 | C | Brownfield Space Squeeze | Standard bay runs out of space; **Annex** absorbs growth; Expanded Bay not permitted (site boundary) |
 | D | AOG Surge & MRO High-Mix | High variability, 2.5-day lead target |
 | E | Quality Escape Recovery | RFT 96.5%, escapes ≤ 1,500 ppm |
 | F | Supply-Chain Disruption | +2 w machine lead, double lead-time uncertainty |
-| G | Skills Shortage | 10% absence |
+| G | Skills Shortage | 10% absence. Key risk: heat-treat batches wait for a full charge and a certified operator |
 | H | NPI Programme & Volume Doubling | Only the **Expanded Bay** absorbs Years 2–3 |
 
 ### 5.7 G6 Consolidate — 3-part final score
@@ -283,25 +379,34 @@ revealed at G6.
 Total = 30% Delivery + 35% Day-1 Charter Fit + 35% 3-Year Through-Life
 ```
 
-- **Delivery** = 50% schedule (Monte Carlo probability of SOP ≤ deadline) + 50% budget
-  (each 1% overspend costs 4 points of the budget sub-score).
+- **Delivery** = 50% schedule (Monte Carlo probability of SOP ≤ deadline × (1 − 1.5 × Day-1
+  ramp loss)) + 50% budget (each 1% overspend costs 4 points of the budget sub-score).
 - **Day-1 Charter Fit:**
 
   | Component | Points |
   |---|---|
-  | Capacity coverage | 30 |
-  | OTIF | 25 |
-  | RFT | 20 |
+  | Capacity coverage | 25 |
+  | OTIF (zero at 10 points short) | 25 |
+  | RFT (zero at 3 points short) | 20 |
   | Lead time | 10 |
   | Escapes | 10 |
-  | Unit cost | 5 |
+  | Unit cost (zero at 25% over target) | 10 |
 
   Each design concession then deducts 6 points.
 - **Through-Life:** as described in §5.6.
 
-The outcome compares the total with the facilitator benchmark (`benchmarkLevers(scenario)`)
-scored the same way: **Beat** if at least 1 point above, **Match** if within 3 points below,
-otherwise **Below**.
+The outcome compares the total with the facilitator reference plan
+(`referenceLevers(scenario)`) scored the same way: **Beat** if at least 1 point above,
+**Match** if within 3 points below, otherwise **Below**.
+
+**Calibration (Scenarios A, B, G).** Untouched default levers score 58–68 (Below). The
+reference plan, which answers the scenario's key risk, scores 88–95 (Match / Beat):
+
+| Scenario | Default | Reference | Fix that moves it most |
+|---|---|---|---|
+| A | 64.9 | 93.3 | Local fixtures / SMED for stranger changeovers |
+| B | 63.6 | 91.7 | 100% NDT + vision check + SPC |
+| G | 66.1 | 94.0 | Furnace recipe interlock + Training to Level 3 |
 
 ## 6. Exports
 
@@ -310,30 +415,45 @@ otherwise **Below**.
 - `buildTecnomatixExport()` → `TecnomatixPlantSim/v1` JSON (G5). It contains station
   coordinates, MTBF/MTTR, set-up and process times, buffer capacities and sources with their
   routes.
+- `processRoutes()` / `routesToCsv()` / `routesFromCsv()` → process routes `.json` / `.csv`.
+- `cohortCsv()` → G6 cohort summary CSV.
 
 ## 7. Verification standard
 
-Every commit must pass `npx tsc --noEmit` and `npm test` (Vitest) with zero errors.
+Every commit must pass `npx tsc --noEmit`, `npm test` (Vitest) and `npm run build:offline`
+with zero errors.
 
-The suite in `src/core/__tests__/engine.test.ts` covers the following:
+- `engine.test.ts` — gate progression, unlock codes, footprint growth, PFMEA (Severity fixed),
+  night-shift drift, post-freeze penalties, lever physics, DES / Monte Carlo reproducibility,
+  final-score ranking and outcomes.
+- `pass2.test.ts` — v1.0 stamp, file ≤ 350 / function ≤ 40 lines, A/B/G score spread and
+  mechanism isolation, PFMEA actions, Cost of Quality, event cards (including DES impact),
+  investment, skills matrix, process-route CSV round trip, coaching.
+- `offlineBuild.test.ts` — runs the offline build and checks all three files exist, carry the
+  v1.0 title, inline every script and stylesheet, make no network requests and contain no
+  brand names.
 
-- **Gate progression:** gate order, Recycle and Conditional verdicts, unlock-code
-  validation, and immutability.
-- **Footprint growth:** expansion tiers against the space constraints of Scenarios C and H.
-- **PFMEA:** RPN, Action Priority, and Severity staying fixed unless a design concession is
-  made.
-- **Night-shift quality drift** and its mitigations.
-- **Concept Freeze penalties** and how they flow into cost and the Gantt.
-- **Plant lever physics:** TPM optimum, batch, SMED, PFD, Yamazumi and provenance.
-- **Lite DES and Monte Carlo:** reproducibility and 500-run percentile bands.
-- **Final score:** ranking (benchmark > default > poor plan in every scenario) and the
-  Match / Beat / Below outcomes.
+## 8. Offline apps and build
 
-## 8. Build passes
+`npm run build:offline` runs `scripts/build-offline.mjs`, which builds each app with Vite and
+`vite-plugin-singlefile` into one HTML file in `dist-offline/`.
 
-1. **Pass 1 (this pass):** shared core engine, schema, passport lifecycle and unit tests.
-2. **Pass 2:** `dist-offline/index.html`, the main SQCDP factory model UI, with the core
-   inlined.
-3. **Pass 3:** `dist-offline/lean-workbench.html` with BroadcastChannel and JSON-token sync.
-4. **Pass 4:** `dist-offline/facilitator-pm.html`: PIN, group routing, coaching feedback,
-   cohort PDF, CSV and Tecnomatix export.
+- **index.html — SQCDP Factory Model.**
+  - Top bar: Group 1–4, live S·Q·C·D·P pills, DECDIC stepper, *Send to Lean Workbench*,
+    *Submit Gate File* (`Group{N}_G{gate}.json`), and *Enter 4-Digit Ruling Code*.
+  - Left 60%: floorplan with the mirrored Cell 1–4 drill-down, a spaghetti toggle, B1–B4 and
+    clash alerts, plus tabs for Products & Routes, Flow & Kanban/CONWIP, People & 0–3 Skills,
+    PFMEA, Investment, Milestone Gantt, and Test & DES Stress Run.
+  - Right 40%: gate brief, sliders, tier options and *Lock & Submit Gate*.
+  - State is kept per group in `localStorage`.
+- **lean-workbench.html.**
+  - Five boards: P&Q Mix, VSM & Constraint, Kanban/CONWIP & Buffer Sandbox, Muther /
+    From-To & Off-Line Cell Sandbox, and Yamazumi Takt-Tension.
+  - Syncs over `BroadcastChannel('fpt-factory-sync')`, with an `FPT1:` JSON token as the
+    fallback.
+- **facilitator-pm.html.**
+  - Optional PIN 4321.
+  - Four isolated group slots; dropped `Group{N}_G{gate}.json` files route automatically.
+  - Live Gantt and CapEx checks, and a 3-bullet coaching sheet.
+  - Ruling codes (Pass / Conditional / Recycle) and an event-card trigger panel.
+  - G6 cohort summary with Print-to-PDF, CSV and `TecnomatixSimModel.json`.
